@@ -26,6 +26,7 @@ python examples/private_negotiation_demo.py</pre>
 <p>The result should include <code>AGREED_OPENING_VERIFIED</code> and <code>ATTRIBUTION_VERIFIED</code>. The example simulates both parties in one process; real parties keep separate clients and private keys.</p>
 <h2 id="mcp">For agents using MCP</h2>
 <p>Connect the hosted engine at <code>https://jupie202020.pythonanywhere.com/mcp/engine/v1</code>. Ask for the feature or inspect one exact action. Availability follows the deployed build; an older host may return an unavailable-tool response.</p>
+<p>For the current hosted pilot, use Ed25519 signing keys. ML-KEM encryption and opening stay local. Other stock signature keys, including ML-DSA, require their optional backend in your own runtime or a separately configured host; that backend is not installed on the current free host.</p>
 <pre>{"name":"covenant_find","arguments":{"kind":"features","query":"negotiate privately"}}
 {"name":"covenant_call","arguments":{"tool":"covenant_private_negotiation__describe","arguments":{}}}
 {"name":"covenant_explain","arguments":{"tool":"covenant_attested_record__prepare"}}</pre>
