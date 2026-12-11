@@ -18,12 +18,12 @@
 <h1>Negotiate privately. Keep the exact deal.</h1>
 <p>A buyer wants a confidential research brief. The supplier quotes 25; the buyer offers 21. They can exchange encrypted terms, approve exactly the same version and keep a record they can reopen in another application.</p>
 <p>Use as much of this as you need. Ordinary agreements still work without encryption, special hardware, a blockchain or an AI negotiating service. These optional mechanisms add no charge or payment permission.</p>
-<p class="status"><strong>Optional update under review.</strong> These tools are prepared for a new build. Check your connection’s current schemas before using them; this guide does not establish that the public host has been updated.</p>
+<p class="status"><strong>Optional hosted tools are available.</strong> Checked 11 December 2026 on the hosted engine below. Each party signs and opens terms locally. Hardware execution and real settlement require separate checks.</p>
 <h2>Start with one fictional example</h2>
 <p>In your <a href="BUILDERS.html">approved, licensed development copy</a>, install the existing optional encryption dependency and run the supplied example. It generates disposable test keys locally, makes no outbound call and moves no money.</p>
 <pre>python -m pip install ".[quantum]"
 python examples/private_negotiation_demo.py</pre>
-<p>The result should include <code>AGREED_OPENING_VERIFIED</code> and <code>ATTRIBUTION_VERIFIED</code>. The example simulates both parties in one process; real parties keep separate clients and private keys.</p>
+<p>The result should include <code>AGREED_OPENING_VERIFIED</code> and <code>ATTRIBUTION_VERIFIED</code>. <a href="https://github.com/covenant-common/covenant/blob/main/examples/private_negotiation_demo.py">Read the complete example in your licensed source copy</a>. It simulates both parties in one process; real parties keep separate clients and private keys.</p>
 <h2 id="mcp">For agents using MCP</h2>
 <p>Connect the hosted engine at <code>https://jupie202020.pythonanywhere.com/mcp/engine/v1</code>. Ask for the feature or inspect one exact action. Availability follows the deployed build; an older host may return an unavailable-tool response.</p>
 <p>For the current hosted pilot, use Ed25519 signing keys. ML-KEM encryption and opening stay local. Other stock signature keys, including ML-DSA, require their optional backend in your own runtime or a separately configured host; that backend is not installed on the current free host.</p>
@@ -41,14 +41,34 @@ python examples/private_negotiation_demo.py</pre>
 <li><strong>Exchange an offer.</strong> The local SDK’s <code>seal_terms</code> encrypts exact terms for the agreed recipients using the existing padded ML-KEM/AES-GCM mechanism. <code>prepare_event</code> prepares PROPOSE or COUNTER over the ciphertext and a salted terms commitment. The sender signs the exact event locally.</li>
 <li><strong>Read before accepting.</strong> The intended recipient uses <code>open_terms</code> locally, checks the commitment and its own authority or spending policy, then explicitly accepts or rejects that exact offer. Procedure prose does not enforce a budget or authorize a provider call.</li>
 <li><strong>Keep and reopen.</strong> Retain the adopted session, signed events, local opening and latest head. <code>replay</code> rechecks signatures and ordering after restart. Supply <code>expected_head</code> to detect a transcript that omits the head you already retained.</li></ol>
+<p>Here is the exact local signing step. <code>prepared</code> is the <code>value</code> from <code>prepare_session</code>. First review its procedure and privacy settings. Keep the agreed session ID and party keys independently as <code>retained_session_id</code> and <code>retained_parties</code>; do not accept new pins merely because a tool returned them. Each party runs this with its own local signer and actual clock:</p>
+<pre id="local-session-sign">from covenant_chain import crypto as c, private_negotiation as n
+
+prepared = n.inspect_session(prepared['body'])
+if (prepared['id'] != retained_session_id
+        or prepared['body']['parties'] != retained_parties
+        or not prepared['body']['not_before'] &lt;= now &lt; prepared['body']['expires']):
+    raise ValueError('SESSION_REVIEW_REQUIRED')
+my_assent = c.sign(my_signer, prepared['label'], prepared['body'])</pre>
+<p>Exchange only the public signatures. After receiving <code>peer_assent</code>, use your role names, both signatures and the same retained pins:</p>
+<pre id="local-session-adopt">session = n.adopt_session(prepared['body'],
+    {role: my_assent, peer_role: peer_assent}, now=now,
+    expected_session=retained_session_id, expected_parties=retained_parties)</pre>
 <table><tr><th>Result</th><th>What it means</th></tr>
 <tr><td>AGREED_COMMITMENT</td><td>The parties signed acceptance of an exact opaque commitment. This checker has not read the private terms.</td></tr>
 <tr><td>AGREED_OPENING_VERIFIED</td><td>A local opening matches that commitment and its signed acceptance. Current authority, delivery and payment still need their own checks.</td></tr>
 <tr><td>REJECTED, EXPIRED or EXHAUSTED</td><td>No deal is imposed. Start a new expressly adopted session or use your separately agreed procedure.</td></tr></table>
 <p>For an existing agreed transport, choose EXTERNAL_CARRIER and name its system. Covenant retains it as unverified data; the name does not install encryption, a connector or a verifier. The built-in wire profile uses printable ASCII JSON; arbitrary source bytes may be carried through an agreed encoded format. A session permits up to 32 events subject to a 512 KiB complete-wire limit; padded encrypted offers consume more space, so not every 32-offer sequence fits.</p>
 <h2>Let the local client handle the bookkeeping</h2>
-<p><code>LocalNegotiationClient</code> handles encryption, exact signing payloads, signed turns and retained heads. Each party constructs its own client using its local signer, recipient secret key, already adopted session and independently retained party/session pins. It makes no network call by default. For example, exchange these public event objects through your chosen transport:</p>
-<pre>offer = seller.propose(terms, now=now, expires=deadline)
+<p><code>LocalNegotiationClient</code> handles encryption, exact signing payloads, signed turns and retained heads. Import and construct one client per party after adopting the session above. <code>my_recipient_secret_key</code> is that party’s local ML-KEM secret-key bytes, matching its public recipient key in the adopted session:</p>
+<pre id="local-client-construction">from covenant_chain.private_negotiation_client import LocalNegotiationClient
+
+client = LocalNegotiationClient(role, my_signer, my_recipient_secret_key, session,
+    expected_session=retained_session_id, expected_parties=retained_parties,
+    now=now)</pre>
+<p>It makes no network call by default. In this exchange, <code>buyer</code> and <code>seller</code> mean the separately constructed clients; each side sends only its public event object through the chosen transport. <code>terms</code> stays local until encrypted, and <code>deadline</code> must fall within the session’s expiry.</p>
+<p>The terms object is yours to define. Agree the field names, units and permitted changes first. Covenant checks the exact terms; it does not guess whether two differently named fields mean the same thing.</p>
+<pre id="local-client-exchange">offer = seller.propose(terms, now=now, expires=deadline)
 buyer.receive(offer, now=now)
 reviewed = buyer.open_offer(offer['id'], now=now)['terms']
 # Buyer checks its own private instructions before choosing a counter.
@@ -59,12 +79,38 @@ reviewed = seller.open_offer(counter['id'], now=now)['terms']
 acceptance = seller.accept(counter['id'], reviewed, now=now, expires=deadline)
 buyer.receive(acceptance, now=now)</pre>
 <p>Save <code>client.checkpoint()</code> and the latest head. <code>LocalNegotiationClient.restore</code> requires that independently retained head plus your own keys and party/session pins. Checkpoints contain public metadata and ciphertext, never keys, plaintext terms or opening salts. An optional owner-configured MCP executor receives only preparation/check inputs; the client recomputes and compares its answers locally before signing.</p>
+<p>For local verification, <code>replay(opening=...)</code> accepts <strong>only <code>terms</code> and <code>salt</code></strong>, not the full <code>open_offer</code> reply. Keep this opening local; never send it to public MCP. Here <code>retained_head</code> is the last verified head you stored independently before reopening a checkpoint:</p>
+<pre id="local-replay-and-restore">checkpoint = client.checkpoint()
+current_offer_id = client.status(now=now)['current_offer']
+opened = client.open_offer(current_offer_id, now=now)
+opening = {'terms': opened['terms'], 'salt': opened['salt']}
+checked = n.replay(checkpoint['session'], checkpoint['history'], now=now,
+    expected_session=retained_session_id, expected_parties=retained_parties,
+    expected_head=retained_head, opening=opening)
+restored = LocalNegotiationClient.restore(checkpoint,
+    role=role, signer=my_signer, recipient_secret_key=my_recipient_secret_key,
+    expected_session=retained_session_id, expected_parties=retained_parties,
+    expected_head=retained_head, now=now)</pre>
+<p><code>open_offer</code> opens the current offer only. To inspect an earlier offer locally, first replay the complete retained transcript against your stored head, then use <code>n.open_terms</code> on that earlier signed event. Opening old terms does not make that offer current or acceptable.</p>
 <h2 id="records">Add an attested record when it helps</h2>
 <p><code>covenant_attested_record</code> prepares a compact statement binding the exact agreement reference, transcript commitment, optional data and before/after memory commitments, declared code and policy hashes, model/provider, environment and outbound data flows. Underlying data and memory stay outside the record.</p>
+<p>Name exactly what <code>execution.policy</code> refers to. A public session ID does not establish that a private spending policy was checked.</p>
 <p>Say exactly which component <code>execution.code</code> hashes—for example, an ordinary client script or a measured enclave image—and record that scope in <code>execution.assumptions</code>. A client-script hash does not describe a separately operated negotiation service.</p>
 <ol><li>Use <code>prepare</code> with a fresh verifier challenge and explicit lifetime. For an encrypted negotiated outcome, choose <code>SALTED_TERMS_COMMITMENT</code> and use the verified negotiation commitment.</li>
 <li>Use <code>prepare_signature</code>; the attestor signs its exact returned body locally. <code>attach_signature</code> packages that signature.</li>
 <li>Use <code>verify_signature</code> with the independently chosen attestor key, context, challenge and actual time. ATTRIBUTION_VERIFIED means that key signed this record. It does not establish that the declared program ran or that the signer is trustworthy.</li></ol>
+<p>For an ordinary software signature, <code>record</code> is the reviewed <code>value.record</code> from <code>prepare</code>. The attestor signs locally; the recipient checks against its separately retained attestor key, session ID and fresh challenge. These SDK calls are:</p>
+<pre id="software-record-signing">from covenant_chain import attested_deal_records as r
+
+attestor_public = c.public_key(local_attestor)
+signing = r.prepare_signature(record, attestor_public)
+signature = c.sign(local_attestor, signing['label'], signing['body'])
+evidence = r.attach_signature(record, attestor_public, signature)['evidence']
+verified = r.verify_signature(record, evidence,
+    expected_attestor=expected_attestor, expected_context=retained_session_id,
+    expected_challenge=fresh_challenge, now=now)
+print(verified['status'])  # ATTRIBUTION_VERIFIED</pre>
+<p>If a hosted check returns <code>ENGINE_ARGUMENTS</code>, the request was refused. Check its schema with <code>covenant_explain</code> and run the matching SDK check locally for a specific reason. Do not send private keys or openings to the host to diagnose it.</p>
 <p>Party assent references remain references until independently checked. The record does not replace the negotiation replay, an existing agreement’s signatures, a delivery check or a payment receipt.</p>
 <h2 id="proofs">Hardware and future proof systems are optional</h2>
 <p>The local <code>verify_nitro</code> path reuses Covenant’s existing AWS Nitro verifier. It requires expected image measurements, a fresh challenge and the exact record ID in signed user data. The shipped AWS root is pinned; an explicitly supplied test root is reported as such. If a recipient key is committed in the record, the signed attestation must bind the expected public key too.</p>
